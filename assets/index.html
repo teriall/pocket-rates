@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pocket Rates</title>
+<style>
+*{box-sizing:border-box}body{color-scheme:dark;background:#101416;color:#eef6f4;font:16px Roboto,system-ui;margin:0;padding:22px 18px}h1{font-size:23px;margin:0 0 22px}button,input{font:inherit;color:inherit}button{border:0;background:transparent;padding:12px;cursor:pointer}header{position:sticky;top:0;background:#101416;padding:10px 0;z-index:1}.base{padding:18px;border:1px solid #41665c;background:#192923;border-radius:16px}.base:focus-within{outline:2px solid #8cebc8}small,footer{color:#adc0bc;font-size:13px}.line,.row{display:flex;align-items:center;justify-content:space-between;gap:6px}.line input{min-width:0;width:100%;text-align:right;background:none;border:0;outline:none;font-size:29px}.row{padding:12px 0;border-bottom:1px solid #303939}.row button:first-child,.line button{white-space:nowrap}.value{text-align:right;font-size:23px}.value small{display:block;margin-top:5px}.add{display:block;color:#9beaca;margin:18px auto}footer{line-height:1.8;text-align:center}a{color:inherit}dialog{background:#202829;color:#fff;border:0;border-radius:16px;width:92%;max-height:80vh}dialog::backdrop{background:#000a}dialog button{display:block;width:100%;text-align:left}dialog input{width:100%;padding:12px;background:#121818;border:1px solid #536963;border-radius:8px}#choices{max-height:48vh;overflow:auto}#clear{display:none}.base:focus-within #clear{display:block}
+</style><header><h1>Pocket Rates</h1><section class="base"><small>You convert</small><div class="line"><button id="base"></button><input id="amount" aria-label="Amount" inputmode="decimal" maxlength="16"><button id="clear" aria-label="Clear amount">×</button></div></section></header>
+<main id="rows"></main><button class="add" id="add">＋ Add another currency</button><footer><span id="status"></span><br><a href="https://www.exchangerate-api.com/">Rates by ExchangeRate-API</a> · <button id="about">About</button></footer>
+<dialog id="sheet"><h2 id="heading"></h2><input id="search" placeholder="Search code or name"><div id="choices"></div></dialog>
+<script src="codes.js"></script><script>
+const el=id=>document.getElementById(id);
+let list=JSON.parse(localStorage.list||'["USD","EUR"]'), data=JSON.parse(localStorage.data||'null'), loading=true, offline=false;
+const names=new Intl.DisplayNames(['en'],{type:'currency'});
+function flag(c){let region=({XOF:'',XAF:'',XPF:'',XCD:'',XDR:'',ANG:'CW',XCG:'CW',CNH:'CN'})[c]??c.slice(0,2);return region?Array.from(region,x=>String.fromCodePoint(127397+x.charCodeAt(0))).join(''):'◉'}
+function receive(fresh){loading=false;offline=!fresh;if(fresh){data=fresh;localStorage.data=JSON.stringify(data)}render()}
+function button(parent,label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;parent.append(b);return b}
+function save(){localStorage.list=JSON.stringify(list);render()}
+function activate(i){[list[0],list[i]]=[list[i],list[0]];save();el('amount').focus();el('amount').select()}
+function render(){
+ let base=list[0],amount=el('amount').value.replace(',','.'),rates=data?.rates||{};
+ el('base').textContent=flag(base)+' '+base+' ⌄';el('rows').replaceChildren();
+ list.slice(1).forEach((code,index)=>{
+ let row=document.createElement('div');row.className='row';el('rows').append(row);
+ button(row,flag(code)+' '+code+' ⌄',()=>menu(index+1));
+ let ratio=rates[code]/rates[base],value=Number(amount)*ratio;
+ let b=button(row,amount&&Number.isFinite(value)?value.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—',()=>activate(index+1));b.className='value';
+ let sub=document.createElement('small');sub.textContent=ratio?'1 '+base+' → '+Number(ratio.toPrecision(5))+' '+code:'Rate unavailable';b.append(sub);
+ row.draggable=true;row.ondragstart=e=>e.dataTransfer.setData('text/plain',code);row.ondragover=e=>e.preventDefault();row.ondrop=e=>{e.preventDefault();let from=list.indexOf(e.dataTransfer.getData('text/plain'));if(from>0){list.splice(index+1,0,list.splice(from,1)[0]);save()}};
+ row.ontouchstart=e=>{if(e.touches.length===1){row._y=e.touches[0].clientY;row._timer=setTimeout(()=>{row._drag=true;row.style.opacity='.6';navigator.vibrate?.(20)},500)}};
+ row.ontouchmove=e=>{if(row._drag)e.preventDefault();else if(Math.abs(e.touches[0].clientY-row._y)>8)clearTimeout(row._timer)};
+ row.ontouchcancel=()=>{clearTimeout(row._timer);row._drag=false;row.style.opacity='1'};
+ row.ontouchend=e=>{clearTimeout(row._timer);if(row._drag){e.preventDefault();let t=e.changedTouches[0],dest=document.elementFromPoint(t.clientX,t.clientY)?.closest('.row'),idx=[...el('rows').children].indexOf(dest);if(idx>=0)list.splice(idx+1,0,list.splice(index+1,1)[0]);save()}};
+ });
+ el('status').textContent=(loading?'Checking rates… ':offline?'Offline · ':'')+(data?'Rates dated '+new Date(data.time_last_update_unix*1000).toLocaleString('en-GB'):loading?'':'Open online once to load rates.');
+}
+const dialog = el('sheet');
+dialog.addEventListener('click', event => {
+  if (event.target !== dialog) return;
+  const rect = dialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) closeSheet();
+});
+el('about').onclick = () => {
+  sheet('Pocket Rates 1.1.1');
+  el('choices').innerHTML = '<p>Convert one amount into multiple currencies. Your list and the latest rates stay on this device.</p><p>Rates are checked at launch and published daily by ExchangeRate-API.</p><a href="https://github.com/teriall/pocket-rates">View on GitHub</a>';
+};
+function closeSheet(){if(!el('sheet').open)return false;el('sheet').close();return true}
+function sheet(title){el('heading').textContent=title;el('choices').replaceChildren();el('search').hidden=true;if(!el('sheet').open)el('sheet').showModal()}
+function picker(index){sheet(index===null?'Add currency':'Select currency');let s=el('search');s.hidden=false;s.value='';
+ function filter(){el('choices').replaceChildren();for(let c of [...new Set([...codes,...Object.keys(data?.rates||{})])].sort()){
+ let label=c+' · '+names.of(c);if(!label.toLowerCase().includes(s.value.toLowerCase()))continue;
+ let b=button(el('choices'),label,()=>{let existing=list.indexOf(c);if(index===null)list.push(c);else if(existing<0)list[index]=c;else [list[index],list[existing]]=[c,list[index]];closeSheet();save()});b.disabled=index===null&&list.includes(c);
+ }}s.oninput=filter;filter()}
+function menu(i){sheet(list[i]);function action(label,fn){button(el('choices'),label,()=>{closeSheet();fn()})}
+ action('Use as input',()=>activate(i));action('Change currency',()=>picker(i));
+ for(let d of [-1,1])if(i+d>0&&i+d<list.length)action(d<0?'Move up':'Move down',()=>{[list[i],list[i+d]]=[list[i+d],list[i]];save()});
+ action('Remove currency',()=>{list.splice(i,1);save()})}
+el('amount').value=localStorage.amount??'1';el('amount').oninput=e=>{let v=e.target.value;if(!/^\d*([.,]\d*)?$/.test(v))e.target.value=localStorage.amount??'1';localStorage.amount=e.target.value;render()};
+el('clear').onclick=()=>{el('amount').value='';localStorage.amount='';el('amount').focus();render()};el('base').onclick=()=>picker(0);el('add').onclick=()=>picker(null);render()
+</script></html>
